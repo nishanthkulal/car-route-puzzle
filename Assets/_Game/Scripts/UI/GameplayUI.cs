@@ -23,6 +23,12 @@ namespace CarRoutePuzzle.UI
         [SerializeField] private Sprite starFilledSprite;
         [SerializeField] private Sprite starEmptySprite;
         [SerializeField] private TMP_Text statusToastText;
+        [Tooltip("Optional pill background around the toast text. Shown/hidden and faded together with the text.")]
+        [SerializeField] private CanvasGroup statusToastGroup;
+
+        [Header("Move Counter Feedback")]
+        [SerializeField] private Color moveCountNormalColor = new Color(0.24f, 0.42f, 0.62f, 1f);
+        [SerializeField] private Color moveCountWarningColor = new Color(0.86f, 0.25f, 0.22f, 1f);
 
         [Header("Bottom Controls")]
         [SerializeField] private Button undoButton;
@@ -37,6 +43,11 @@ namespace CarRoutePuzzle.UI
         [SerializeField] private Button outOfMovesRewardAdButton;
 
         private Coroutine _toastRoutine;
+        private Coroutine _punchRoutine;
+        private int _lastMoves = -1;
+
+        private GameObject ToastRoot => statusToastGroup != null ? statusToastGroup.gameObject
+            : (statusToastText != null ? statusToastText.gameObject : null);
 
         private void OnEnable()
         {
@@ -78,7 +89,7 @@ namespace CarRoutePuzzle.UI
             if (outOfMovesRewardAdButton != null) outOfMovesRewardAdButton.onClick.AddListener(OnExtraMovesAdClicked);
 
             if (outOfMovesPanel != null) outOfMovesPanel.SetActive(false);
-            if (statusToastText != null) statusToastText.gameObject.SetActive(false);
+            if (ToastRoot != null) ToastRoot.SetActive(false);
 
             if (AdManager.Instance != null)
             {
@@ -92,8 +103,9 @@ namespace CarRoutePuzzle.UI
             if (levelTitleText != null)
             {
                 string title = lv != null && !string.IsNullOrEmpty(lv.levelTitle) ? lv.levelTitle : $"Level {levelId}";
-                levelTitleText.text = $"LV. {levelId}  -  {title}";
+                levelTitleText.text = $"LEVEL {levelId}<color=#6F8AA6><size=72%>   {title}</size></color>";
             }
+            _lastMoves = -1;
 
             if (outOfMovesPanel != null) outOfMovesPanel.SetActive(false);
             if (levelCompleteUI != null) levelCompleteUI.Hide();
@@ -110,8 +122,18 @@ namespace CarRoutePuzzle.UI
             if (moveCountText != null)
             {
                 moveCountText.text = moveLimit > 0
-                    ? $"MOVES: {moves} / {moveLimit}"
-                    : $"MOVES: {moves}";
+                    ? $"MOVES  <b>{moves}</b><size=80%> / {moveLimit}</size>"
+                    : $"MOVES  <b>{moves}</b>";
+
+                bool nearLimit = moveLimit > 0 && moveLimit - moves <= 1;
+                moveCountText.color = nearLimit ? moveCountWarningColor : moveCountNormalColor;
+
+                if (_lastMoves >= 0 && moves != _lastMoves && isActiveAndEnabled)
+                {
+                    if (_punchRoutine != null) StopCoroutine(_punchRoutine);
+                    _punchRoutine = StartCoroutine(PunchRoutine(moveCountText.transform));
+                }
+                _lastMoves = moves;
             }
 
             if (undoButton != null && levelManager != null)
@@ -211,10 +233,58 @@ namespace CarRoutePuzzle.UI
         private IEnumerator ToastRoutine(string message)
         {
             statusToastText.text = message;
-            statusToastText.gameObject.SetActive(true);
-            yield return new WaitForSecondsRealtime(2.2f);
-            statusToastText.gameObject.SetActive(false);
+            var root = ToastRoot;
+            root.SetActive(true);
+            var rt = root.transform as RectTransform;
+
+            // Slide up + fade in, hold, fade out. Unscaled so it also works while paused.
+            const float inTime = 0.18f, hold = 1.9f, outTime = 0.25f;
+            for (float t = 0f; t < inTime; t += Time.unscaledDeltaTime)
+            {
+                SetToastVisual(rt, t / inTime);
+                yield return null;
+            }
+            SetToastVisual(rt, 1f);
+            yield return new WaitForSecondsRealtime(hold);
+            for (float t = 0f; t < outTime; t += Time.unscaledDeltaTime)
+            {
+                SetToastAlpha(1f - t / outTime);
+                yield return null;
+            }
+            root.SetActive(false);
+            SetToastAlpha(1f);
+            if (rt != null) rt.localScale = Vector3.one;
             _toastRoutine = null;
+        }
+
+        private void SetToastVisual(RectTransform rt, float p)
+        {
+            p = Mathf.Clamp01(p);
+            SetToastAlpha(p);
+            if (rt != null)
+            {
+                float s = Mathf.Lerp(0.9f, 1f, 1f - (1f - p) * (1f - p));
+                rt.localScale = new Vector3(s, s, 1f);
+            }
+        }
+
+        private void SetToastAlpha(float a)
+        {
+            if (statusToastGroup != null) statusToastGroup.alpha = a;
+            else if (statusToastText != null) statusToastText.alpha = a;
+        }
+
+        private IEnumerator PunchRoutine(Transform target)
+        {
+            const float dur = 0.22f;
+            for (float t = 0f; t < dur; t += Time.unscaledDeltaTime)
+            {
+                float s = 1f + Mathf.Sin(t / dur * Mathf.PI) * 0.14f;
+                target.localScale = new Vector3(s, s, 1f);
+                yield return null;
+            }
+            target.localScale = Vector3.one;
+            _punchRoutine = null;
         }
     }
 }

@@ -56,17 +56,17 @@ namespace CarRoutePuzzle.UI
             int nextLevel = Mathf.Clamp(SaveManager.Data.highestUnlockedLevel, 1, 50);
             if (playButtonLabel != null)
             {
-                playButtonLabel.text = $"PLAY  (LV. {nextLevel})";
+                playButtonLabel.text = $"PLAY\n<size=52%><color=#E4F7E8>LEVEL {nextLevel}</color></size>";
             }
 
             if (soundToggleLabel != null)
             {
-                soundToggleLabel.text = SaveManager.Data.sfxMuted ? "SFX: OFF" : "SFX: ON";
+                soundToggleLabel.text = SaveManager.Data.sfxMuted ? "SFX  <color=#B04848>OFF</color>" : "SFX  <color=#2E9E50>ON</color>";
             }
 
             if (musicToggleLabel != null)
             {
-                musicToggleLabel.text = SaveManager.Data.musicMuted ? "MUSIC: OFF" : "MUSIC: ON";
+                musicToggleLabel.text = SaveManager.Data.musicMuted ? "MUSIC  <color=#B04848>OFF</color>" : "MUSIC  <color=#2E9E50>ON</color>";
             }
         }
 

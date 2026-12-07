@@ -106,6 +106,9 @@ namespace CarRoutePuzzle.UI
                 if (rec != null) totalStars += rec.stars;
             }
 
+            FitGridCells();
+            int highestUnlocked = SaveManager.Data.highestUnlockedLevel;
+
             int startLevel = _currentPage * levelsPerPage + 1;
             int endLevel = Mathf.Min(totalLevels, startLevel + levelsPerPage - 1);
 
@@ -123,21 +126,41 @@ namespace CarRoutePuzzle.UI
                 int stars = rec != null ? rec.stars : 0;
 
                 _pageButtons[i].gameObject.SetActive(true);
-                _pageButtons[i].Setup(levelId, unlocked, stars, starFilledSprite, starEmptySprite, OnLevelButtonClicked);
+                bool isCurrent = unlocked && stars == 0 && levelId == highestUnlocked;
+                _pageButtons[i].Setup(levelId, unlocked, stars, isCurrent, starFilledSprite, starEmptySprite, OnLevelButtonClicked);
             }
 
             if (totalStarsText != null)
             {
-                totalStarsText.text = $"STARS: {totalStars} / {totalLevels * 3}";
+                totalStarsText.text = $"STARS  <b>{totalStars}</b> / {totalLevels * 3}";
             }
 
             if (pageIndicatorText != null)
             {
-                pageIndicatorText.text = $"LEVELS {startLevel}-{endLevel}   ({_currentPage + 1}/{TotalPages})";
+                pageIndicatorText.text = $"LEVELS {startLevel}-{endLevel}\n<size=75%><color=#8A9BB0>PAGE {_currentPage + 1} OF {TotalPages}</color></size>";
             }
 
             if (prevPageButton != null) prevPageButton.interactable = _currentPage > 0;
             if (nextPageButton != null) nextPageButton.interactable = _currentPage < TotalPages - 1;
+        }
+
+        /// <summary>
+        /// Sizes the grid cells to fill the container (3 columns x 5 rows at 15 per page),
+        /// so the page never shows a large empty area on tall or wide screens.
+        /// </summary>
+        private void FitGridCells()
+        {
+            var grid = gridContainer.GetComponent<GridLayoutGroup>();
+            var rt = gridContainer as RectTransform;
+            if (grid == null || rt == null || rt.rect.width <= 0f) return;
+
+            int cols = grid.constraint == GridLayoutGroup.Constraint.FixedColumnCount ? Mathf.Max(1, grid.constraintCount) : 3;
+            int rows = Mathf.Max(1, Mathf.CeilToInt((float)levelsPerPage / cols));
+            float availW = rt.rect.width - grid.padding.horizontal - grid.spacing.x * (cols - 1);
+            float availH = rt.rect.height - grid.padding.vertical - grid.spacing.y * (rows - 1);
+            float cellW = availW / cols;
+            float cellH = Mathf.Min(availH / rows, cellW * 0.92f);
+            if (cellW > 0f && cellH > 0f) grid.cellSize = new Vector2(Mathf.Floor(cellW), Mathf.Floor(cellH));
         }
 
         private void OnLevelButtonClicked(int levelId)

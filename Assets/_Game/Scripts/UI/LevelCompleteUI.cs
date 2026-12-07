@@ -41,11 +41,14 @@ namespace CarRoutePuzzle.UI
 
             if (titleText != null)
             {
-                titleText.text = levelId >= 50 ? "ALL 50 LEVELS COMPLETE!" : $"LEVEL {levelId} COMPLETE!";
+                string headline = stars >= 3 ? "PERFECT!" : stars == 2 ? "GREAT JOB!" : "LEVEL CLEAR!";
+                titleText.text = levelId >= 50
+                    ? "ALL 50 LEVELS COMPLETE!"
+                    : $"{headline}\n<size=55%><color=#6F8AA6>LEVEL {levelId} COMPLETE</color></size>";
             }
             if (statsText != null)
             {
-                statsText.text = $"Moves Used: {movesUsed}";
+                statsText.text = $"<color=#6F8AA6>MOVES</color>  {movesUsed}";
             }
             if (bonusBadge != null)
             {

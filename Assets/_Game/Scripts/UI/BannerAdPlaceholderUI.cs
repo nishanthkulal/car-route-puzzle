@@ -19,8 +19,11 @@ namespace CarRoutePuzzle.UI
             {
 #if GOOGLE_MOBILE_ADS
                 bannerLabel.text = "AdMob Banner";
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
+                bannerLabel.text = "Banner ad space (test mode)";
 #else
-                bannerLabel.text = "ADMOB BANNER RESERVED AREA (TEST MODE)";
+                // Release build without the ads SDK: keep the reserved strip clean instead of showing debug text to players.
+                bannerLabel.text = string.Empty;
 #endif
             }
 

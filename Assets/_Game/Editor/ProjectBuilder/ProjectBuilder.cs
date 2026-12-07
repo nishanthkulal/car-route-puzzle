@@ -60,6 +60,7 @@ namespace CarRoutePuzzle.EditorTools
 
             BuildMainMenuScene(font, audioLib, adConfig, levelBtnPrefab);
             BuildGameScene(font, levelDb, audioLib, adConfig, gridCellPrefab, roadTilePrefab, carPrefab);
+            UIPolishPass.ApplyAll();
 
             ConfigureBuildSettings();
             AssetDatabase.SaveAssets();
@@ -114,7 +115,18 @@ namespace CarRoutePuzzle.EditorTools
 
         public static void OptimizeTexturesAndAudio()
         {
-            // Optimize Sprites
+            OptimizeTextures();
+            OptimizeAudio();
+        }
+
+        /// <summary>
+        /// Texture import policy. Sprites in Art/Sprites and Art/UI are packed into SpriteAtlas V2 assets,
+        /// which do the platform compression (ASTC), so their sources stay uncompressed to avoid compressing twice.
+        /// Backgrounds are not atlased and keep their own (non-crunched) compression.
+        /// </summary>
+        [MenuItem("Car Route Puzzle/Re-apply Texture Import Settings")]
+        public static void OptimizeTextures()
+        {
             string[] texGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/_Game/Art" });
             foreach (string guid in texGuids)
             {
@@ -136,8 +148,10 @@ namespace CarRoutePuzzle.EditorTools
                 importer.wrapMode = TextureWrapMode.Clamp;
                 importer.npotScale = TextureImporterNPOTScale.None;
                 importer.maxTextureSize = isBg ? 512 : ((isRoadOrCar || isBoardFrame) ? 256 : 128);
-                importer.textureCompression = TextureImporterCompression.Compressed;
-                importer.crunchedCompression = true;
+                importer.alphaIsTransparency = true;
+                importer.alphaSource = TextureImporterAlphaSource.FromInput;
+                importer.textureCompression = isBg ? TextureImporterCompression.Compressed : TextureImporterCompression.Uncompressed;
+                importer.crunchedCompression = false; // crunch bands smooth gradients and is irrelevant for atlased sources
                 importer.compressionQuality = 75;
 
                 if (isNineSlice)
@@ -150,19 +164,23 @@ namespace CarRoutePuzzle.EditorTools
                     importer.SetTextureSettings(tis);
                 }
 
-                // Configure Android platform settings explicitly for mobile compatibility
+                // Android: only the non-atlased background gets an explicit format; atlased sprites inherit the
+                // uncompressed default and are compressed once, by their SpriteAtlas (see SpriteAtlasPrebuildGenerator).
                 var androidSettings = importer.GetPlatformTextureSettings("Android");
                 androidSettings.name = "Android";
-                androidSettings.overridden = true;
+                androidSettings.overridden = isBg;
                 androidSettings.maxTextureSize = importer.maxTextureSize;
-                androidSettings.format = TextureImporterFormat.ETC2_RGBA8Crunched;
-                androidSettings.crunchedCompression = true;
+                androidSettings.format = TextureImporterFormat.ASTC_6x6;
+                androidSettings.crunchedCompression = false;
                 androidSettings.compressionQuality = 75;
                 importer.SetPlatformTextureSettings(androidSettings);
 
                 importer.SaveAndReimport();
             }
+        }
 
+        private static void OptimizeAudio()
+        {
             // Optimize Audio (MP3)
             string[] audioGuids = AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/_Game/Audio" });
             foreach (string guid in audioGuids)
@@ -296,33 +314,8 @@ namespace CarRoutePuzzle.EditorTools
 
         private static void CreateSpriteAtlas()
         {
-            string atlasPath = $"{AtlasDir}/GameplayAtlas.spriteatlas";
-            if (AssetDatabase.LoadAssetAtPath<SpriteAtlas>(atlasPath) != null) return;
-
-            var atlas = new SpriteAtlas();
-            var packSettings = new SpriteAtlasPackingSettings
-            {
-                blockOffset = 1,
-                enableRotation = false,
-                enableTightPacking = false,
-                padding = 4
-            };
-            atlas.SetPackingSettings(packSettings);
-
-            var texSettings = new SpriteAtlasTextureSettings
-            {
-                readable = false,
-                generateMipMaps = false,
-                sRGB = true,
-                filterMode = FilterMode.Bilinear
-            };
-            atlas.SetTextureSettings(texSettings);
-
-            var spritesFolder = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(ArtSpritesDir);
-            var uiFolder = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(ArtUIDir);
-            atlas.Add(new[] { spritesFolder, uiFolder });
-
-            AssetDatabase.CreateAsset(atlas, atlasPath);
+            // SpriteAtlas V2: UI_Atlas (Art/UI) + Gameplay_Atlas (Art/Sprites), regenerated before every build too.
+            SpriteAtlasPrebuildGenerator.GenerateAll();
         }
 
         private static Sprite LoadSprite(string relPath)

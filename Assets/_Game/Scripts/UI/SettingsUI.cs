@@ -17,6 +17,12 @@ namespace CarRoutePuzzle.UI
         [SerializeField] private TMP_Text resetStatusText;
         [SerializeField] private Button closeButton;
 
+        [Header("Toggle Visuals (ON / OFF state)")]
+        [SerializeField] private Sprite toggleOnSprite;
+        [SerializeField] private Sprite toggleOffSprite;
+        [SerializeField] private Color toggleOnTextColor = Color.white;
+        [SerializeField] private Color toggleOffTextColor = new Color(0.36f, 0.44f, 0.54f, 1f);
+
         private bool _suppressCallbacks;
         private bool _confirmResetPending;
 
@@ -60,6 +66,29 @@ namespace CarRoutePuzzle.UI
             if (sfxSlider != null) sfxSlider.value = d.sfxVolume;
             if (sfxMuteToggle != null) sfxMuteToggle.isOn = !d.sfxMuted;
             _suppressCallbacks = false;
+            RefreshToggleVisual(musicMuteToggle);
+            RefreshToggleVisual(sfxMuteToggle);
+        }
+
+        private void RefreshToggleVisual(Toggle toggle)
+        {
+            if (toggle == null) return;
+            bool on = toggle.isOn;
+            var label = toggle.GetComponentInChildren<TMP_Text>(true);
+            if (label != null)
+            {
+                label.text = on ? "ON" : "OFF";
+                label.color = on ? toggleOnTextColor : toggleOffTextColor;
+                label.gameObject.SetActive(true);
+            }
+            if (toggle.targetGraphic is Image img)
+            {
+                Sprite s = on ? toggleOnSprite : toggleOffSprite;
+                if (s != null) img.sprite = s;
+            }
+            // The slider next to a muted channel reads as inactive.
+            var slider = toggle == musicMuteToggle ? musicSlider : sfxSlider;
+            if (slider != null) slider.interactable = on;
         }
 
         private void OnMusicSliderChanged(float val)
@@ -70,6 +99,7 @@ namespace CarRoutePuzzle.UI
 
         private void OnMusicMuteChanged(bool isOn)
         {
+            RefreshToggleVisual(musicMuteToggle);
             if (_suppressCallbacks) return;
             EventManager.RaisePlaySfx(SfxType.ButtonClick);
             SaveManager.SetMusicSettings(SaveManager.Data.musicVolume, !isOn);
@@ -83,6 +113,7 @@ namespace CarRoutePuzzle.UI
 
         private void OnSfxMuteChanged(bool isOn)
         {
+            RefreshToggleVisual(sfxMuteToggle);
             if (_suppressCallbacks) return;
             SaveManager.SetSfxSettings(SaveManager.Data.sfxVolume, !isOn);
             if (isOn) EventManager.RaisePlaySfx(SfxType.ButtonClick);
