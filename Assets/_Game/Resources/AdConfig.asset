@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 062faa325d8c2b94bbf2ec1259955d95, type: 3}
+  m_Name: AdConfig
+  m_EditorClassIdentifier: CarRoutePuzzle.Runtime::CarRoutePuzzle.Ads.AdConfig
+  useTestAds: 1
+  levelsBetweenInterstitials: 3
+  testAndroidBannerId: ca-app-pub-3940256099942544/6300978111
+  testAndroidInterstitialId: ca-app-pub-3940256099942544/1033173712
+  testAndroidRewardedId: ca-app-pub-3940256099942544/5224354917
+  testIosBannerId: ca-app-pub-3940256099942544/2934735716
+  testIosInterstitialId: ca-app-pub-3940256099942544/4411468910
+  testIosRewardedId: ca-app-pub-3940256099942544/1712485313
+  androidAppId: ca-app-pub-3940256099942544~3347511713
+  iosAppId: ca-app-pub-3940256099942544~1458002511
+  prodAndroidBannerId: 
+  prodAndroidInterstitialId: 
+  prodAndroidRewardedId: 
+  prodIosBannerId: 
+  prodIosInterstitialId: 
+  prodIosRewardedId: 
