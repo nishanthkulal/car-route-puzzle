@@ -13,6 +13,7 @@ namespace CarRoutePuzzle.UI
         [SerializeField] private LevelManager levelManager;
         [SerializeField] private GameObject panelRoot;
         [SerializeField] private TMP_Text titleText;
+        [SerializeField] private TMP_Text subtitleText;
         [SerializeField] private TMP_Text statsText;
         [SerializeField] private GameObject bonusBadge;
         [SerializeField] private Image[] starIcons;
@@ -42,9 +43,17 @@ namespace CarRoutePuzzle.UI
             if (titleText != null)
             {
                 string headline = stars >= 3 ? "PERFECT!" : stars == 2 ? "GREAT JOB!" : "LEVEL CLEAR!";
-                titleText.text = levelId >= 50
-                    ? "ALL 50 LEVELS COMPLETE!"
-                    : $"{headline}\n<size=55%><color=#6F8AA6>LEVEL {levelId} COMPLETE</color></size>";
+                string sub = levelId >= 50 ? "ALL 50 LEVELS COMPLETE!" : $"LEVEL {levelId} COMPLETE";
+                if (subtitleText != null)
+                {
+                    // Headline sits on the ribbon; the level line goes underneath it.
+                    titleText.text = levelId >= 50 ? "CHAMPION!" : headline;
+                    subtitleText.text = sub;
+                }
+                else
+                {
+                    titleText.text = levelId >= 50 ? sub : $"{headline}\n<size=55%><color=#6F8AA6>{sub}</color></size>";
+                }
             }
             if (statsText != null)
             {

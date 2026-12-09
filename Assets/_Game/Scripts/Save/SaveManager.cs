@@ -34,6 +34,9 @@ namespace CarRoutePuzzle.Save
         {
             _customPathOverride = path;
             _initialized = false;
+            // Drop the in-memory data too: it belongs to the previous path. Without this, a later Save()
+            // (e.g. GameManager.OnApplicationQuit after a test run) wrote test data over the player's real save.
+            _data = null;
         }
 
         public static void Initialize()
@@ -48,7 +51,7 @@ namespace CarRoutePuzzle.Save
             if (!File.Exists(path))
             {
                 _data = CreateDefaultSave();
-                Save();
+                WriteToDisk();
                 return;
             }
 
@@ -58,7 +61,7 @@ namespace CarRoutePuzzle.Save
                 if (string.IsNullOrWhiteSpace(json))
                 {
                     _data = CreateDefaultSave();
-                    Save();
+                    WriteToDisk();
                     return;
                 }
 
@@ -74,13 +77,22 @@ namespace CarRoutePuzzle.Save
             {
                 Debug.LogWarning($"Save file corrupted or unreadable ({ex.Message}). Creating default save.");
                 _data = CreateDefaultSave();
-                Save();
+                WriteToDisk();
             }
         }
 
+        /// <summary>
+        /// Persists the current data. Does nothing until data has been loaded for the current save path,
+        /// so a stray Save() can never overwrite a save file with data that did not come from it.
+        /// </summary>
         public static void Save()
         {
-            if (_data == null) _data = CreateDefaultSave();
+            if (!_initialized || _data == null) return;
+            WriteToDisk();
+        }
+
+        private static void WriteToDisk()
+        {
             try
             {
                 string dir = Path.GetDirectoryName(SaveFilePath);
@@ -104,7 +116,8 @@ namespace CarRoutePuzzle.Save
         public static void ResetSaveData()
         {
             _data = CreateDefaultSave();
-            Save();
+            _initialized = true;
+            WriteToDisk();
             EventManager.RaiseSettingsChanged();
         }
 

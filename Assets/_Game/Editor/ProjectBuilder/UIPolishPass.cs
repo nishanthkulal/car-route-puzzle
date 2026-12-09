@@ -20,6 +20,18 @@ namespace CarRoutePuzzle.EditorTools
     {
         private const string ArtUIDir = "Assets/_Game/Art/UI";
         private const string ArtSpritesDir = "Assets/_Game/Art/Sprites";
+        private const string ArtIconsDir = "Assets/_Game/Art/Icons";
+        private const string ArtEffectsDir = "Assets/_Game/Art/Effects";
+        private const string ArtParticlesDir = "Assets/_Game/Art/Particles";
+        private const string ArtBrandingDir = "Assets/_Game/Art/Branding";
+        private const string ArtBgDir = "Assets/_Game/Art/Backgrounds";
+        private const string CarPrefab = "Assets/_Game/Prefabs/Vehicle/CarVehicle.prefab";
+        private const string LiberationPath = "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset";
+
+        private static TMP_FontAsset _heavyFont;
+        private static TMP_FontAsset _bodyFont;
+
+        private enum IconLayout { Inline, Stacked }
         private const string MaterialsDir = "Assets/_Game/Art/Materials";
         private const string ScenesDir = "Assets/_Game/Scenes";
         private const string LevelButtonPrefab = "Assets/_Game/Prefabs/UI/LevelSelectButton.prefab";
@@ -46,10 +58,16 @@ namespace CarRoutePuzzle.EditorTools
 
         public static void ApplyAll()
         {
-            var labelMat = GetOrCreateFontMaterial("LiberationSans SDF - Label Shadow", new Color(0.05f, 0.12f, 0.2f, 0.32f), -0.9f, 0.25f);
-            var titleMat = GetOrCreateFontMaterial("LiberationSans SDF - Title Shadow", new Color(0.05f, 0.12f, 0.2f, 0.22f), -1.2f, 0.35f);
+            var (heavy, body) = FontAssetBuilder.EnsureBuilt();
+            var fallback = Load<TMP_FontAsset>(LiberationPath);
+            _heavyFont = heavy != null ? heavy : fallback;
+            _bodyFont = body != null ? body : _heavyFont;
+
+            var labelMat = GetOrCreateFontMaterial(_heavyFont, "Label Shadow", new Color(0.05f, 0.12f, 0.2f, 0.32f), -0.9f, 0.25f);
+            var titleMat = GetOrCreateFontMaterial(_heavyFont, "Title Shadow", new Color(0.05f, 0.12f, 0.2f, 0.30f), -1.1f, 0.35f);
 
             PolishLevelButtonPrefab(labelMat);
+            PolishCarPrefab();
 
             var menu = EditorSceneManager.OpenScene($"{ScenesDir}/MainMenu.unity", OpenSceneMode.Single);
             PolishCommon(menu, labelMat, titleMat);
@@ -59,18 +77,38 @@ namespace CarRoutePuzzle.EditorTools
 
             var game = EditorSceneManager.OpenScene($"{ScenesDir}/GameScene.unity", OpenSceneMode.Single);
             PolishCommon(game, labelMat, titleMat);
-            PolishGameScene(game);
+            PolishGameScene(game, labelMat);
             EditorSceneManager.MarkSceneDirty(game);
             EditorSceneManager.SaveScene(game);
 
+            ProjectBuilder.ApplyAppIcon();
             AssetDatabase.SaveAssets();
-            Debug.Log("[UIPolishPass] UI polish applied to MainMenu, GameScene and LevelSelectButton prefab.");
+            Debug.Log("[UIPolishPass] UI polish applied to MainMenu, GameScene, LevelSelectButton and CarVehicle prefabs.");
+        }
+
+        // ---------------------------------------------------------------- typography
+
+        /// <summary>
+        /// Heavy (Nunito Sans ExtraBold) for headings, buttons and HUD; body (SemiBold) for running text.
+        /// Faux bold is cleared because the ExtraBold face is already heavy. Stable across re-runs.
+        /// </summary>
+        private static void ApplyFonts(System.Collections.Generic.IEnumerable<TMP_Text> texts)
+        {
+            foreach (var t in texts)
+            {
+                bool heavy = t.font == _heavyFont || (t.font != _bodyFont && (t.fontStyle & FontStyles.Bold) != 0);
+                var target = heavy ? _heavyFont : _bodyFont;
+                if (t.font != target) t.font = target;
+                t.fontSharedMaterial = target.material;
+                t.fontStyle &= ~FontStyles.Bold;
+            }
         }
 
         // ---------------------------------------------------------------- shared
 
         private static void PolishCommon(Scene scene, Material labelMat, Material titleMat)
         {
+            ApplyFonts(AllInScene<TMP_Text>(scene));
             foreach (var btn in AllInScene<Button>(scene)) StyleButton(btn, labelMat);
             foreach (var tog in AllInScene<Toggle>(scene)) StyleSelectable(tog);
             foreach (var slider in AllInScene<Slider>(scene)) StyleSelectable(slider);
@@ -93,10 +131,16 @@ namespace CarRoutePuzzle.EditorTools
                 var title = card != null ? card.Find("Title") ?? card.Find("StepTitle") : null;
                 if (title != null && title.TryGetComponent<TMP_Text>(out var titleText))
                 {
-                    titleText.fontSize = 56f;
-                    titleText.fontSizeMax = 56f;
+                    // Amber ribbon behind every popup title (red-orange for the fail state).
+                    Color tint = overlayName == "OutOfMovesPanel" ? new Color(1f, 0.56f, 0.52f, 1f) : Color.white;
+                    float? center = overlayName == "LevelCompletePanel" ? 0.895f : (float?)null;
+                    AddTitleRibbon(card, (RectTransform)title, tint, center);
+                    titleText.fontSize = 50f;
+                    titleText.fontSizeMax = 50f;
+                    titleText.fontSizeMin = 28f;
+                    titleText.enableAutoSizing = true;
                     titleText.characterSpacing = 2f;
-                    if (overlayName != "OutOfMovesPanel") titleText.color = Ink;
+                    titleText.color = Color.white;
                     titleText.fontSharedMaterial = titleMat;
                 }
             }
@@ -131,6 +175,7 @@ namespace CarRoutePuzzle.EditorTools
         {
             StyleSelectable(btn);
             GetOrAdd<ButtonPressEffect>(btn.gameObject);
+            GetOrAdd<DisabledStateFader>(btn.gameObject);
 
             var label = btn.transform.Find("Label");
             if (label == null || !label.TryGetComponent<TMP_Text>(out var tmp)) return;
@@ -166,6 +211,9 @@ namespace CarRoutePuzzle.EditorTools
                 }
             }
 
+            AddIcon(settings.transform.Find("Card/CloseButton"), "icon_close", IconLayout.Inline);
+            AddIcon(settings.transform.Find("Card/ResetProgressButton"), "icon_restart", IconLayout.Inline);
+
             foreach (var row in new[] { "MusicRow", "SfxRow" })
             {
                 var lbl = settings.transform.Find($"Card/{row}/Label");
@@ -190,6 +238,7 @@ namespace CarRoutePuzzle.EditorTools
 
             SetText(ui.transform, "Card/TotalStars", 34f, new Color(0.85f, 0.52f, 0.06f, 1f));
             SetText(ui.transform, "Card/PageIndicator", 30f, InkSoft);
+            AddIcon(ui.transform.Find("Card/CloseButton"), "icon_close", IconLayout.Inline);
         }
 
         private static void PolishLevelButtonPrefab(Material labelMat)
@@ -205,6 +254,7 @@ namespace CarRoutePuzzle.EditorTools
                 so.FindProperty("lockedSprite").objectReferenceValue = Load<Sprite>($"{ArtUIDir}/ui_button_neutral.png");
                 so.ApplyModifiedPropertiesWithoutUndo();
 
+                ApplyFonts(root.GetComponentsInChildren<TMP_Text>(true));
                 if (root.TryGetComponent<Button>(out var btn)) StyleSelectable(btn);
 
                 var number = root.transform.Find("LevelNumber");
@@ -245,21 +295,97 @@ namespace CarRoutePuzzle.EditorTools
             var safe = FindInScene(scene, "SafeAreaContainer");
             if (safe == null) return;
 
+            // Illustrated sky + skyline, scaled to cover any aspect without stretching.
+            var bg = safe.parent.Find("Background");
+            if (bg != null && bg.TryGetComponent<Image>(out var bgImg))
+            {
+                var sky = Load<Sprite>($"{ArtBgDir}/bg_menu_skyline.png");
+                if (sky != null)
+                {
+                    bgImg.sprite = sky;
+                    bgImg.color = Color.white;
+                    var fit = GetOrAdd<AspectRatioFitter>(bg.gameObject);
+                    fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+                    fit.aspectRatio = sky.rect.width / sky.rect.height;
+                }
+            }
+
+            // Logo emblem above the wordmark, with a slow float.
+            var logoSprite = Load<Sprite>($"{ArtBrandingDir}/logo_emblem.png");
+            if (logoSprite != null)
+            {
+                var logo = safe.Find("LogoEmblem") as RectTransform;
+                if (logo == null)
+                {
+                    logo = new GameObject("LogoEmblem", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+                    logo.SetParent(safe, false);
+                }
+                var titleBoxT = safe.Find("TitleBox");
+                if (titleBoxT != null) logo.SetSiblingIndex(titleBoxT.GetSiblingIndex());
+                logo.anchorMin = logo.anchorMax = new Vector2(0.5f, 0.885f);
+                logo.pivot = new Vector2(0.5f, 0.5f);
+                logo.sizeDelta = new Vector2(290f, 290f);
+                logo.anchoredPosition = Vector2.zero;
+                var li = logo.GetComponent<Image>();
+                li.sprite = logoSprite;
+                li.preserveAspect = true;
+                li.raycastTarget = false;
+                IsolateCanvas(logo.gameObject, false);
+                var bob = GetOrAdd<UIIdleMotion>(logo.gameObject);
+                var bso = new SerializedObject(bob);
+                bso.FindProperty("mode").enumValueIndex = (int)UIIdleMotion.Mode.Bob;
+                bso.FindProperty("amplitude").floatValue = 7f;
+                bso.FindProperty("period").floatValue = 2.8f;
+                bso.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            var titleBox = safe.Find("TitleBox") as RectTransform;
+            if (titleBox != null)
+            {
+                titleBox.anchorMin = new Vector2(0.06f, 0.635f);
+                titleBox.anchorMax = new Vector2(0.94f, 0.80f);
+                titleBox.offsetMin = titleBox.offsetMax = Vector2.zero;
+            }
+
             var title = safe.Find("TitleBox/Title");
             if (title != null && title.TryGetComponent<TMP_Text>(out var tt))
             {
-                tt.fontSize = tt.fontSizeMax = 112f;
+                var r = tt.rectTransform;
+                r.anchorMin = new Vector2(0f, 0.26f);
+                r.anchorMax = Vector2.one;
+                r.offsetMin = r.offsetMax = Vector2.zero;
+                tt.fontSize = tt.fontSizeMax = 104f;
                 tt.color = Ink;
-                tt.characterSpacing = 4f;
-                tt.lineSpacing = -12f;
+                tt.characterSpacing = 2f;
+                tt.lineSpacing = -22f;
                 tt.fontSharedMaterial = titleMat;
             }
             var sub = safe.Find("TitleBox/Subtitle");
             if (sub != null && sub.TryGetComponent<TMP_Text>(out var st))
             {
-                st.fontSize = st.fontSizeMax = 34f;
-                st.color = InkMuted;
+                st.fontSize = st.fontSizeMax = 32f;
+                st.color = InkSoft;
                 st.characterSpacing = 10f;
+            }
+
+            AddIcon(safe.Find("PlayButton"), "icon_play", IconLayout.Inline);
+            AddIcon(safe.Find("LevelSelectButton"), "icon_levels", IconLayout.Inline);
+            AddIcon(safe.Find("SettingsButton"), "icon_settings", IconLayout.Inline);
+            var sfxIcon = AddIcon(safe.Find("SoundToggle"), "icon_sound_on", IconLayout.Inline);
+            var musicIcon = AddIcon(safe.Find("MusicToggle"), "icon_music_on", IconLayout.Inline);
+            AddIcon(safe.Find("ExitButton"), "icon_close", IconLayout.Inline, Danger);
+
+            var menuUI = AllInScene<MainMenuUI>(scene).FirstOrDefault();
+            if (menuUI != null)
+            {
+                var mso = new SerializedObject(menuUI);
+                mso.FindProperty("soundToggleIcon").objectReferenceValue = sfxIcon;
+                mso.FindProperty("soundOnSprite").objectReferenceValue = Load<Sprite>($"{ArtIconsDir}/icon_sound_on.png");
+                mso.FindProperty("soundOffSprite").objectReferenceValue = Load<Sprite>($"{ArtIconsDir}/icon_sound_off.png");
+                mso.FindProperty("musicToggleIcon").objectReferenceValue = musicIcon;
+                mso.FindProperty("musicOnSprite").objectReferenceValue = Load<Sprite>($"{ArtIconsDir}/icon_music_on.png");
+                mso.FindProperty("musicOffSprite").objectReferenceValue = Load<Sprite>($"{ArtIconsDir}/icon_music_off.png");
+                mso.ApplyModifiedPropertiesWithoutUndo();
             }
 
             var hero = safe.Find("HeroCar") as RectTransform;
@@ -274,7 +400,9 @@ namespace CarRoutePuzzle.EditorTools
                     road = go.GetComponent<RectTransform>();
                     road.SetParent(safe, false);
                 }
+                // Road directly under the car (stable on re-runs).
                 road.SetSiblingIndex(hero.GetSiblingIndex());
+                hero.SetSiblingIndex(road.GetSiblingIndex() + 1);
                 road.anchorMin = new Vector2(-0.02f, 0.515f);
                 road.anchorMax = new Vector2(1.02f, 0.625f);
                 road.offsetMin = road.offsetMax = Vector2.zero;
@@ -290,9 +418,10 @@ namespace CarRoutePuzzle.EditorTools
                 IsolateCanvas(hero.gameObject, false);
                 var bob = GetOrAdd<UIIdleMotion>(hero.gameObject);
                 var so = new SerializedObject(bob);
-                so.FindProperty("mode").enumValueIndex = (int)UIIdleMotion.Mode.Bob;
-                so.FindProperty("amplitude").floatValue = 3f;   // engine-idle rumble
-                so.FindProperty("period").floatValue = 0.35f;
+                so.FindProperty("mode").enumValueIndex = (int)UIIdleMotion.Mode.Drive;
+                so.FindProperty("amplitude").floatValue = 2f;   // engine rumble while driving
+                so.FindProperty("period").floatValue = 0.3f;
+                so.FindProperty("driveSpeed").floatValue = 260f; // crosses the screen in ~5 s, then loops
                 so.ApplyModifiedPropertiesWithoutUndo();
             }
 
@@ -322,10 +451,41 @@ namespace CarRoutePuzzle.EditorTools
 
         // ---------------------------------------------------------------- game scene
 
-        private static void PolishGameScene(Scene scene)
+        private static void PolishGameScene(Scene scene, Material labelMat)
         {
             var safe = FindInScene(scene, "SafeAreaContainer");
             if (safe == null) return;
+
+            AddWorldBackground(scene);
+
+            // Bottom action bar: icon over a short label.
+            AddIcon(safe.Find("UndoButton"), "icon_undo", IconLayout.Stacked);
+            AddIcon(safe.Find("HintButton"), "icon_hint", IconLayout.Stacked);
+            AddIcon(safe.Find("RestartButton"), "icon_restart", IconLayout.Stacked);
+            AddIcon(safe.Find("PauseButton"), "icon_pause", IconLayout.Stacked);
+
+            var pause = FindInScene(scene, "PausePanel");
+            if (pause != null)
+            {
+                AddIcon(pause.Find("Card/ResumeButton"), "icon_play", IconLayout.Inline);
+                AddIcon(pause.Find("Card/RestartButton"), "icon_restart", IconLayout.Inline);
+                AddIcon(pause.Find("Card/SettingsButton"), "icon_settings", IconLayout.Inline);
+                AddIcon(pause.Find("Card/MainMenuButton"), "icon_home", IconLayout.Inline);
+            }
+
+            var tut = FindInScene(scene, "TutorialPanel");
+            if (tut != null) AddIcon(tut.Find("Card/NextButton"), "icon_next", IconLayout.Inline);
+
+            var oomPanel = FindInScene(scene, "OutOfMovesPanel");
+            if (oomPanel != null)
+            {
+                AddIcon(oomPanel.Find("Card/RewardExtraMovesButton"), "icon_video_ad", IconLayout.Inline);
+                AddIcon(oomPanel.Find("Card/UndoButton"), "icon_undo", IconLayout.Inline);
+                AddIcon(oomPanel.Find("Card/RetryButton"), "icon_restart", IconLayout.Inline);
+            }
+
+            var completePanel = FindInScene(scene, "LevelCompletePanel");
+            if (completePanel != null) PolishLevelCompleteFx(completePanel);
 
             SetText(safe, "TopHUD/LevelTitle", 40f, Ink);
             SetText(safe, "TopHUD/MoveCounter", 32f, null);
@@ -392,24 +552,314 @@ namespace CarRoutePuzzle.EditorTools
                 var title = complete.Find("Card/Title");
                 if (title != null && title.TryGetComponent<TMP_Text>(out var t))
                 {
-                    t.fontSize = t.fontSizeMax = 64f;
-                    t.lineSpacing = -10f;
+                    t.fontSize = t.fontSizeMax = 58f;
                 }
                 SetText(complete, "Card/Stats", 34f, Ink);
                 SetText(complete, "Card/BonusBadge", 30f, Gem);
                 var next = complete.Find("Card/NextLevelButton");
                 if (next != null) AddPulse(next.gameObject, 0.03f, 1.5f);
-            }
-
-            var oom = FindInScene(scene, "OutOfMovesPanel");
-            if (oom != null)
-            {
-                var title = oom.Find("Card/Title");
-                if (title != null && title.TryGetComponent<TMP_Text>(out var t)) t.color = Danger;
+                AddIcon(next, "icon_next", IconLayout.Inline);
+                AddIcon(complete.Find("Card/ReplayButton"), "icon_restart", IconLayout.Inline);
+                AddIcon(complete.Find("Card/MainMenuButton"), "icon_home", IconLayout.Inline);
             }
 
             var tutorial = FindInScene(scene, "TutorialPanel");
             if (tutorial != null) SetText(tutorial, "Card/StepBody", 34f, InkSoft);
+        }
+
+        // ---------------------------------------------------------------- art integration
+
+        /// <summary>
+        /// Adds (or updates) an "Icon" child on a button. Inline: icon on the left of the label.
+        /// Stacked: icon above a small label (compact HUD buttons). White glyphs are tinted ink on light buttons.
+        /// </summary>
+        private static Image AddIcon(Transform button, string iconName, IconLayout layout, Color? tint = null)
+        {
+            if (button == null) return null;
+            var sprite = Load<Sprite>($"{ArtIconsDir}/{iconName}.png");
+            if (sprite == null) return null;
+
+            var label = button.Find("Label") as RectTransform;
+            var labelText = label != null ? label.GetComponent<TMP_Text>() : null;
+            bool darkLabel = labelText != null && labelText.color.r < 0.5f;
+
+            var icon = button.Find("Icon") as RectTransform;
+            if (icon == null)
+            {
+                icon = new GameObject("Icon", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+                icon.SetParent(button, false);
+            }
+            icon.SetAsFirstSibling();
+            var img = icon.GetComponent<Image>();
+            img.sprite = sprite;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            img.color = tint ?? (darkLabel ? Ink : Color.white);
+
+            Vector2 size = RefSize((RectTransform)button);
+            float h = size.y, w = size.x;
+
+            if (layout == IconLayout.Stacked)
+            {
+                float s = Mathf.Round(h * 0.5f);
+                icon.anchorMin = icon.anchorMax = new Vector2(0.5f, 1f);
+                icon.pivot = new Vector2(0.5f, 1f);
+                icon.sizeDelta = new Vector2(s, s);
+                icon.anchoredPosition = new Vector2(0f, -h * 0.1f);
+                if (label != null)
+                {
+                    label.anchorMin = Vector2.zero;
+                    label.anchorMax = new Vector2(1f, 0.38f);
+                    label.offsetMin = new Vector2(6f, 6f);
+                    label.offsetMax = new Vector2(-6f, 0f);
+                    labelText.fontSize = labelText.fontSizeMax = 24f;
+                    labelText.fontSizeMin = 16f;
+                    labelText.characterSpacing = 2f;
+                }
+            }
+            else
+            {
+                float s = Mathf.Round(Mathf.Clamp(h * 0.48f, 40f, 84f));
+                bool wide = w / h > 3.2f;
+                float pad = Mathf.Round(wide ? h * 0.32f : h * 0.2f);
+                icon.anchorMin = icon.anchorMax = new Vector2(0f, 0.5f);
+                icon.pivot = new Vector2(0f, 0.5f);
+                icon.sizeDelta = new Vector2(s, s);
+                icon.anchoredPosition = new Vector2(pad, 0f);
+                if (label != null)
+                {
+                    float left = pad + s + 8f;
+                    label.anchorMin = Vector2.zero;
+                    label.anchorMax = Vector2.one;
+                    // Wide buttons keep the label centred on the button; narrow ones use the space right of the icon.
+                    label.offsetMin = new Vector2(left, 6f);
+                    label.offsetMax = new Vector2(wide ? -left : -12f, -6f);
+                }
+            }
+            return img;
+        }
+
+        /// <summary>Puts the amber ribbon behind a popup title and fits the title onto its band.</summary>
+        private static void AddTitleRibbon(Transform card, RectTransform title, Color tint, float? centerOverride)
+        {
+            var sprite = Load<Sprite>($"{ArtUIDir}/ui_popup_ribbon.png");
+            if (sprite == null) return;
+            const float H = 184f; // band (the opaque middle ~47%) is ~86 units tall
+
+            float c = centerOverride ?? (title.anchorMin.y + title.anchorMax.y) * 0.5f;
+            var ribbon = card.Find("TitleRibbon") as RectTransform;
+            if (ribbon == null)
+            {
+                ribbon = new GameObject("TitleRibbon", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+                ribbon.SetParent(card, false);
+            }
+            // Ribbon directly behind the title (stable on re-runs).
+            ribbon.SetSiblingIndex(title.GetSiblingIndex());
+            title.SetSiblingIndex(ribbon.GetSiblingIndex() + 1);
+            ribbon.anchorMin = new Vector2(-0.045f, c);
+            ribbon.anchorMax = new Vector2(1.045f, c);
+            ribbon.pivot = new Vector2(0.5f, 0.5f);
+            ribbon.sizeDelta = new Vector2(0f, H);
+            ribbon.anchoredPosition = Vector2.zero;
+            var img = ribbon.GetComponent<Image>();
+            img.sprite = sprite;
+            img.type = Image.Type.Sliced;
+            img.fillCenter = true;
+            img.pixelsPerUnitMultiplier = 100f / H; // keeps the folded tails in proportion with the band height
+            img.color = tint;
+            img.raycastTarget = false;
+
+            title.anchorMin = new Vector2(0.1f, c);
+            title.anchorMax = new Vector2(0.9f, c);
+            title.pivot = new Vector2(0.5f, 0.5f);
+            title.sizeDelta = new Vector2(0f, H * 0.5f);
+            title.anchoredPosition = new Vector2(0f, H * 0.02f);
+        }
+
+        private static void PolishLevelCompleteFx(Transform panel)
+        {
+            var card = panel.Find("Card");
+            if (card == null) return;
+
+            // Level line under the ribbon headline.
+            var subT = card.Find("Subtitle") as RectTransform;
+            if (subT == null)
+            {
+                var go = new GameObject("Subtitle", typeof(RectTransform));
+                subT = go.GetComponent<RectTransform>();
+                subT.SetParent(card, false);
+                go.AddComponent<TextMeshProUGUI>();
+            }
+            subT.anchorMin = new Vector2(0.1f, 0.78f);
+            subT.anchorMax = new Vector2(0.9f, 0.832f);
+            subT.offsetMin = subT.offsetMax = Vector2.zero;
+            var sub = subT.GetComponent<TMP_Text>();
+            sub.font = _heavyFont;
+            sub.fontSharedMaterial = _heavyFont.material;
+            sub.text = "LEVEL 1 COMPLETE";
+            sub.alignment = TextAlignmentOptions.Center;
+            sub.enableAutoSizing = true;
+            sub.fontSizeMin = 20f;
+            sub.fontSize = sub.fontSizeMax = 30f;
+            sub.characterSpacing = 4f;
+            sub.color = InkMuted;
+            sub.raycastTarget = false;
+            var ui = panel.GetComponent<LevelCompleteUI>();
+            if (ui != null)
+            {
+                var so = new SerializedObject(ui);
+                so.FindProperty("subtitleText").objectReferenceValue = sub;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            // Slowly turning star burst behind the earned stars.
+            var stars = card.Find("Stars") as RectTransform;
+            var burstSprite = Load<Sprite>($"{ArtEffectsDir}/fx_star_burst.png");
+            if (stars != null && burstSprite != null)
+            {
+                var burst = card.Find("StarBurst") as RectTransform;
+                if (burst == null)
+                {
+                    burst = new GameObject("StarBurst", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+                    burst.SetParent(card, false);
+                }
+                burst.SetSiblingIndex(stars.GetSiblingIndex());
+                stars.SetSiblingIndex(burst.GetSiblingIndex() + 1);
+                float cy = (stars.anchorMin.y + stars.anchorMax.y) * 0.5f;
+                burst.anchorMin = burst.anchorMax = new Vector2(0.5f, cy);
+                burst.pivot = new Vector2(0.5f, 0.5f);
+                burst.sizeDelta = new Vector2(440f, 440f);
+                burst.anchoredPosition = Vector2.zero;
+                var bi = burst.GetComponent<Image>();
+                bi.sprite = burstSprite;
+                bi.preserveAspect = true;
+                bi.raycastTarget = false;
+                bi.color = new Color(1f, 1f, 1f, 0.85f);
+                IsolateCanvas(burst.gameObject, false);
+                var spin = GetOrAdd<UIIdleMotion>(burst.gameObject);
+                var sso = new SerializedObject(spin);
+                sso.FindProperty("mode").enumValueIndex = (int)UIIdleMotion.Mode.Spin;
+                sso.FindProperty("amplitude").floatValue = 16f; // degrees per second
+                sso.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            // Confetti shower over the popup each time it opens.
+            var pieces = new[] { "strip", "dot", "curl", "star" }
+                .Select(n => Load<Sprite>($"{ArtEffectsDir}/fx_confetti_{n}.png")).Where(s => s != null).ToArray();
+            if (pieces.Length > 0)
+            {
+                var conf = panel.Find("Confetti") as RectTransform;
+                if (conf == null)
+                {
+                    conf = new GameObject("Confetti", typeof(RectTransform)).GetComponent<RectTransform>();
+                    conf.SetParent(panel, false);
+                }
+                conf.SetAsLastSibling();
+                conf.anchorMin = Vector2.zero;
+                conf.anchorMax = Vector2.one;
+                conf.offsetMin = conf.offsetMax = Vector2.zero;
+                IsolateCanvas(conf.gameObject, false);
+                var burstComp = GetOrAdd<UIConfettiBurst>(conf.gameObject);
+                var cso = new SerializedObject(burstComp);
+                var arr = cso.FindProperty("pieces");
+                arr.arraySize = pieces.Length;
+                for (int i = 0; i < pieces.Length; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = pieces[i];
+                cso.FindProperty("pieceSize").floatValue = 70f; // sprites have ~30% margin around the shape
+                cso.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        /// <summary>Soft tiled-road backdrop behind the board: a camera-child sprite that always covers the view.</summary>
+        private static void AddWorldBackground(Scene scene)
+        {
+            var sprite = Load<Sprite>($"{ArtBgDir}/bg_gameplay_soft.png");
+            var camT = FindInScene(scene, "Main Camera");
+            if (sprite == null || camT == null || !camT.TryGetComponent<Camera>(out var cam)) return;
+
+            var bgT = camT.Find("WorldBackground");
+            if (bgT == null)
+            {
+                bgT = new GameObject("WorldBackground", typeof(SpriteRenderer)).transform;
+                bgT.SetParent(camT, false);
+            }
+            bgT.localPosition = new Vector3(0f, 0f, 20f);
+            var sr = bgT.GetComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.sortingOrder = -100;
+            var fitter = GetOrAdd<Gameplay.CameraBackgroundFitter>(bgT.gameObject);
+            var so = new SerializedObject(fitter);
+            so.FindProperty("targetCamera").objectReferenceValue = cam;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>Car particles use the generated soft glow (drive trail) and four-point sparkle (arrival).</summary>
+        private static void PolishCarPrefab()
+        {
+            var baseMat = Load<Material>($"{MaterialsDir}/CarParticleMat.mat");
+            var glowTex = Load<Texture2D>($"{ArtParticlesDir}/fx_glow_soft.png");
+            var sparkleTex = Load<Texture2D>($"{ArtParticlesDir}/fx_sparkle.png");
+            if (baseMat == null || glowTex == null || sparkleTex == null) return;
+
+            var glowMat = GetOrCreateParticleMaterial(baseMat, "FxGlowMat", glowTex);
+            var sparkleMat = GetOrCreateParticleMaterial(baseMat, "FxSparkleMat", sparkleTex);
+
+            var root = PrefabUtility.LoadPrefabContents(CarPrefab);
+            try
+            {
+                var dust = root.transform.Find("DriveDust");
+                if (dust != null && dust.TryGetComponent<ParticleSystem>(out var dps))
+                {
+                    dps.GetComponent<ParticleSystemRenderer>().sharedMaterial = glowMat;
+                    var m = dps.main;
+                    m.startSize = new ParticleSystem.MinMaxCurve(0.16f, 0.28f);
+                    m.startColor = new Color(1f, 1f, 1f, 0.6f);
+                }
+                var arrive = root.transform.Find("ArrivalSparkle");
+                if (arrive != null && arrive.TryGetComponent<ParticleSystem>(out var aps))
+                {
+                    aps.GetComponent<ParticleSystemRenderer>().sharedMaterial = sparkleMat;
+                    var m = aps.main;
+                    m.startSize = new ParticleSystem.MinMaxCurve(0.22f, 0.42f);
+                    m.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                    m.startLifetime = 0.6f;
+                    var em = aps.emission;
+                    em.SetBursts(new[] { new ParticleSystem.Burst(0f, 22) });
+                    var sol = aps.sizeOverLifetime;
+                    sol.enabled = true;
+                    sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                        new Keyframe(0f, 0.4f), new Keyframe(0.25f, 1f), new Keyframe(1f, 0.2f)));
+                }
+                PrefabUtility.SaveAsPrefabAsset(root, CarPrefab);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        private static Material GetOrCreateParticleMaterial(Material source, string name, Texture2D tex)
+        {
+            string path = $"{MaterialsDir}/{name}.mat";
+            var mat = Load<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(source) { name = name };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        /// <summary>Size of a RectTransform in reference canvas units (1080x1920), computed from anchors only.</summary>
+        private static Vector2 RefSize(RectTransform rt)
+        {
+            if (rt == null) return Vector2.zero;
+            if (rt.GetComponent<CanvasScaler>() != null) return new Vector2(1080f, 1920f);
+            var parent = rt.parent as RectTransform;
+            Vector2 p = parent != null ? RefSize(parent) : new Vector2(1080f, 1920f);
+            return Vector2.Scale(p, rt.anchorMax - rt.anchorMin) + rt.sizeDelta;
         }
 
         // ---------------------------------------------------------------- helpers
@@ -447,17 +897,21 @@ namespace CarRoutePuzzle.EditorTools
             return t;
         }
 
-        private static Material GetOrCreateFontMaterial(string name, Color shadow, float offsetY, float softness)
+        /// <summary>Underlay (drop shadow) preset for a font. Re-synced from the font's own material on every run,
+        /// so it always points at the current atlas and SDF parameters.</summary>
+        private static Material GetOrCreateFontMaterial(TMP_FontAsset font, string preset, Color shadow, float offsetY, float softness)
         {
+            string name = $"{font.name} - {preset}";
             string path = $"{MaterialsDir}/{name}.mat";
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (mat == null)
             {
-                var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
-                if (font == null) font = TMP_Settings.defaultFontAsset;
                 mat = new Material(font.material) { name = name };
                 AssetDatabase.CreateAsset(mat, path);
             }
+            mat.shader = font.material.shader;
+            mat.CopyPropertiesFromMaterial(font.material);
+            mat.shaderKeywords = font.material.shaderKeywords;
             mat.EnableKeyword("UNDERLAY_ON");
             mat.SetColor("_UnderlayColor", shadow);
             mat.SetFloat("_UnderlayOffsetX", 0f);

@@ -111,6 +111,16 @@ namespace CarRoutePuzzle.EditorTools
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.puzzlecraft.carroutepuzzle");
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, "com.puzzlecraft.carroutepuzzle");
+            ApplyAppIcon();
+        }
+
+        /// <summary>Default app icon (all platforms derive their sizes from it) from Art/Branding/app_icon_1024.png.</summary>
+        [MenuItem("Car Route Puzzle/Apply App Icon")]
+        public static void ApplyAppIcon()
+        {
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/Art/Branding/app_icon_1024.png");
+            if (icon == null) return;
+            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
         }
 
         public static void OptimizeTexturesAndAudio()
@@ -120,9 +130,13 @@ namespace CarRoutePuzzle.EditorTools
         }
 
         /// <summary>
-        /// Texture import policy. Sprites in Art/Sprites and Art/UI are packed into SpriteAtlas V2 assets,
-        /// which do the platform compression (ASTC), so their sources stay uncompressed to avoid compressing twice.
-        /// Backgrounds are not atlased and keep their own (non-crunched) compression.
+        /// Texture import policy.
+        ///  - Atlased sprites (Art/Sprites, Art/UI, Art/Icons, Art/Effects): uncompressed sources; their SpriteAtlas
+        ///    does the single platform compression (ASTC), so nothing is compressed twice.
+        ///  - Particle textures (Art/Particles): used by materials, not atlased; tiny, kept uncompressed.
+        ///  - Backgrounds and Branding (logo): not atlased; compressed with ASTC on Android/iOS, no crunch (crunch bands gradients).
+        ///  - App icon (Art/Branding/app_icon*): Default texture for Player Settings, uncompressed.
+        /// Max Size always equals the source's power-of-two size (capped at 2048) so nothing is silently downscaled.
         /// </summary>
         [MenuItem("Car Route Puzzle/Re-apply Texture Import Settings")]
         public static void OptimizeTextures()
@@ -137,43 +151,57 @@ namespace CarRoutePuzzle.EditorTools
                 string file = Path.GetFileName(path);
                 bool isRoadOrCar = path.Contains("/Sprites/") && (file.StartsWith("road_") || file.StartsWith("car_"));
                 bool isBg = path.Contains("/Backgrounds/");
-                bool isNineSlice = file.StartsWith("ui_board_frame") || file.StartsWith("ui_panel") || file.StartsWith("ui_button_");
+                bool isBranding = path.Contains("/Branding/");
+                bool isAppIcon = isBranding && file.StartsWith("app_icon");
+                bool isParticle = path.Contains("/Particles/");
+                bool isRibbon = file.StartsWith("ui_popup_ribbon");
+                bool isNineSlice = file.StartsWith("ui_board_frame") || file.StartsWith("ui_panel") || file.StartsWith("ui_button_") || isRibbon;
                 bool isBoardFrame = file.StartsWith("ui_board_frame");
+                bool compressSelf = isBg || (isBranding && !isAppIcon);
 
-                importer.textureType = TextureImporterType.Sprite;
-                importer.spriteImportMode = SpriteImportMode.Single;
-                importer.spritePixelsPerUnit = isRoadOrCar ? 256f : 128f;
+                importer.GetSourceTextureWidthAndHeight(out int srcW, out int srcH);
+                int maxSize = Mathf.Clamp(Mathf.NextPowerOfTwo(Mathf.Max(srcW, srcH)), 32, 2048);
+
+                importer.textureType = isAppIcon ? TextureImporterType.Default : TextureImporterType.Sprite;
+                if (!isAppIcon)
+                {
+                    importer.spriteImportMode = SpriteImportMode.Single;
+                    importer.spritePixelsPerUnit = isRoadOrCar ? 256f : 128f;
+                }
                 importer.mipmapEnabled = false;
                 importer.filterMode = FilterMode.Bilinear;
                 importer.wrapMode = TextureWrapMode.Clamp;
                 importer.npotScale = TextureImporterNPOTScale.None;
-                importer.maxTextureSize = isBg ? 512 : ((isRoadOrCar || isBoardFrame) ? 256 : 128);
-                importer.alphaIsTransparency = true;
-                importer.alphaSource = TextureImporterAlphaSource.FromInput;
-                importer.textureCompression = isBg ? TextureImporterCompression.Compressed : TextureImporterCompression.Uncompressed;
-                importer.crunchedCompression = false; // crunch bands smooth gradients and is irrelevant for atlased sources
+                importer.maxTextureSize = maxSize;
+                importer.alphaIsTransparency = !isBg;
+                importer.alphaSource = isBg ? TextureImporterAlphaSource.None : TextureImporterAlphaSource.FromInput;
+                importer.textureCompression = compressSelf ? TextureImporterCompression.Compressed : TextureImporterCompression.Uncompressed;
+                importer.crunchedCompression = false;
                 importer.compressionQuality = 75;
 
                 if (isNineSlice)
                 {
-                    float b = isBoardFrame ? 44f : 28f;
                     var tis = new TextureImporterSettings();
                     importer.ReadTextureSettings(tis);
-                    tis.spriteBorder = new Vector4(b, b, b, b);
+                    // Ribbon: only its folded tails are fixed (left/right); the band stretches.
+                    tis.spriteBorder = isRibbon ? new Vector4(64f, 0f, 64f, 0f)
+                        : Vector4.one * (isBoardFrame ? 44f : 28f);
                     tis.spriteMeshType = SpriteMeshType.FullRect;
                     importer.SetTextureSettings(tis);
                 }
 
-                // Android: only the non-atlased background gets an explicit format; atlased sprites inherit the
-                // uncompressed default and are compressed once, by their SpriteAtlas (see SpriteAtlasPrebuildGenerator).
-                var androidSettings = importer.GetPlatformTextureSettings("Android");
-                androidSettings.name = "Android";
-                androidSettings.overridden = isBg;
-                androidSettings.maxTextureSize = importer.maxTextureSize;
-                androidSettings.format = TextureImporterFormat.ASTC_6x6;
-                androidSettings.crunchedCompression = false;
-                androidSettings.compressionQuality = 75;
-                importer.SetPlatformTextureSettings(androidSettings);
+                // Only textures that are not packed into an atlas get their own mobile format.
+                foreach (string platform in new[] { "Android", "iOS" })
+                {
+                    var ps = importer.GetPlatformTextureSettings(platform);
+                    ps.name = platform;
+                    ps.overridden = compressSelf;
+                    ps.maxTextureSize = maxSize;
+                    ps.format = isBranding ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6;
+                    ps.crunchedCompression = false;
+                    ps.compressionQuality = 75;
+                    importer.SetPlatformTextureSettings(ps);
+                }
 
                 importer.SaveAndReimport();
             }
@@ -204,6 +232,13 @@ namespace CarRoutePuzzle.EditorTools
         private static TMP_FontAsset CreateOrLoadMainFont()
         {
             const string liberationPath = "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset";
+            // Game font: Nunito Sans (Art/Fonts). LiberationSans (TMP Essentials) stays as its fallback.
+            if (AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(liberationPath) != null)
+            {
+                var (heavy, _) = FontAssetBuilder.EnsureBuilt();
+                if (heavy != null) return heavy;
+            }
+
             var existing = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(liberationPath);
             if (existing != null) return existing;
 

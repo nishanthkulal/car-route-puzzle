@@ -19,6 +19,14 @@ namespace CarRoutePuzzle.UI
         [SerializeField] private TMP_Text musicToggleLabel;
         [SerializeField] private Button exitButton;
 
+        [Header("Toggle Icons (optional)")]
+        [SerializeField] private Image soundToggleIcon;
+        [SerializeField] private Sprite soundOnSprite;
+        [SerializeField] private Sprite soundOffSprite;
+        [SerializeField] private Image musicToggleIcon;
+        [SerializeField] private Sprite musicOnSprite;
+        [SerializeField] private Sprite musicOffSprite;
+
         [Header("Panels")]
         [SerializeField] private LevelSelectionUI levelSelectionPanel;
         [SerializeField] private SettingsUI settingsPanel;
@@ -67,6 +75,18 @@ namespace CarRoutePuzzle.UI
             if (musicToggleLabel != null)
             {
                 musicToggleLabel.text = SaveManager.Data.musicMuted ? "MUSIC  <color=#B04848>OFF</color>" : "MUSIC  <color=#2E9E50>ON</color>";
+            }
+
+            if (soundToggleIcon != null)
+            {
+                var s = SaveManager.Data.sfxMuted ? soundOffSprite : soundOnSprite;
+                if (s != null) soundToggleIcon.sprite = s;
+            }
+
+            if (musicToggleIcon != null)
+            {
+                var s = SaveManager.Data.musicMuted ? musicOffSprite : musicOnSprite;
+                if (s != null) musicToggleIcon.sprite = s;
             }
         }
 
